@@ -48,16 +48,28 @@ if (positionals.length > 1) {
 const name = positionals[0] ?? "jeasx-quickstart";
 const { force, "with-vercel": withVercel, "with-docker": withDocker } = values;
 
+// Bun honours the node shebang, so `process.isBun` alone misses `bun create`.
+const isBun = process.isBun || process.env.npm_config_user_agent?.startsWith("bun/");
+const packageManager = isBun ? "bun" : "npm";
+
 try {
   const { source, dir } = await downloadTemplate("github:jeasx/quickstart", {
-    install: true,
+    install: { packageManager },
     force: force,
     dir: name,
   });
 
-  const resourcesToRemove = [];
-  if (!withDocker) {
-    resourcesToRemove.push("Dockerfile", ".dockerignore");
+  const resourcesToRemove = ["Dockerfile.node", "Dockerfile.bun"];
+  if (withDocker) {
+    fs.renameSync(
+      path.join(dir, isBun ? "Dockerfile.bun" : "Dockerfile.node"),
+      path.join(dir, "Dockerfile"),
+    );
+  } else {
+    resourcesToRemove.push(".dockerignore");
+  }
+  if (!isBun) {
+    resourcesToRemove.push("bunfig.toml");
   }
   if (!withVercel) {
     resourcesToRemove.push("api", "vercel.json");
@@ -67,9 +79,9 @@ try {
   );
 
   const target = path.relative(process.cwd(), dir);
-  const start = target
-    ? `cd ${/\s/.test(target) ? `"${target}"` : target} && npm run dev`
-    : "npm run dev";
+  const quoted = /\s/.test(target) ? `"${target}"` : target;
+  const dev = `${packageManager} run dev`;
+  const start = target ? `cd ${quoted} && ${dev}` : dev;
 
   console.info(
     `\n✅ Extracted ${styleText("magenta", source)} into ${styleText("magenta", target || ".")}.`,
